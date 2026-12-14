@@ -1,0 +1,7 @@
+# Review comments are the reviewer's own words about their own code: they stay on the machine that wrote them.
+comments/*.json
+comments/*.tmp
+# Local launch settings name local folders.
+.claude/
+__pycache__/
+.DS_Store

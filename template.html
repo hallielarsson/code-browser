@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code browser</title>
+<style>
+  :root {
+    --bg: #fbfaf8; --panel: #f3f1ed; --ink: #23211f; --muted: #6b6762; --line: #dcd8d1; --accent: #2f5d8a; --focus: #1d4ed8;
+    --hl: #fff1b8; --target: #e4efe0;
+    --t-kw: #8a3b8f; --t-type: #1c6b73; --t-fn: #2a4f9e; --t-str: #9a4a14; --t-num: #8a6b00; --t-cmt: #7a766f; --t-doc: #4f7a4a; --t-attr: #6e5a9a;
+    --tip-bg: #ffffff; --tip-shadow: 0 6px 24px rgba(0,0,0,.18);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1a1918; --panel: #232120; --ink: #e8e4de; --muted: #9a958d; --line: #37342f; --accent: #7fb0e0; --focus: #8ab4ff;
+      --hl: #5a4a12; --target: #263a28;
+      --t-kw: #d699dc; --t-type: #6cc3cb; --t-fn: #86aaf2; --t-str: #e0a173; --t-num: #d9bb5c; --t-cmt: #8c877f; --t-doc: #8fbf88; --t-attr: #b4a2e0;
+      --tip-bg: #2b2927; --tip-shadow: 0 6px 24px rgba(0,0,0,.6);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #1a1918; --panel: #232120; --ink: #e8e4de; --muted: #9a958d; --line: #37342f; --accent: #7fb0e0; --focus: #8ab4ff;
+    --hl: #5a4a12; --target: #263a28;
+    --t-kw: #d699dc; --t-type: #6cc3cb; --t-fn: #86aaf2; --t-str: #e0a173; --t-num: #d9bb5c; --t-cmt: #8c877f; --t-doc: #8fbf88; --t-attr: #b4a2e0;
+    --tip-bg: #2b2927; --tip-shadow: 0 6px 24px rgba(0,0,0,.6);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+  header { display: flex; gap: 12px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 14px; margin: 0; font-weight: 600; white-space: nowrap; }
+  header .count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  header button { margin-left: auto; }
+  button, input { font: inherit; color: inherit; }
+  button { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; min-height: 32px; }
+  button:hover { border-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(220px, 300px) 1fr; }
+  nav { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  nav .tools { padding: 8px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); }
+  nav input[type=search] { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); min-height: 34px; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  #list { overflow: auto; flex: 1; padding: 6px 0 16px; font-size: 13px; }
+  #list ul { list-style: none; margin: 0; padding: 0; }
+  #list li > ul { padding-left: 14px; }
+  #list .folder > button, #list .item { display: flex; width: 100%; gap: 6px; align-items: baseline; text-align: left; border: 0; background: none; padding: 3px 12px; min-height: 26px; border-radius: 0; cursor: pointer; }
+  #list .item:hover, #list .folder > button:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  #list .item[aria-current="true"] { background: color-mix(in srgb, var(--accent) 22%, transparent); font-weight: 600; }
+  #list .kind { font-size: 11px; color: var(--muted); min-width: 56px; }
+  #list .where { color: var(--muted); font-size: 11px; margin-left: auto; padding-left: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+  #list h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 10px 12px 2px; }
+  #list .empty { color: var(--muted); padding: 8px 12px; }
+  #view { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  #crumb { padding: 6px 16px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
+  #crumb b { color: var(--ink); font-weight: 600; }
+  #code { flex: 1; overflow: auto; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 8px 0 40px; tab-size: 4; }
+  .ln { display: flex; white-space: pre; min-width: max-content; }
+  .ln .no { flex: none; width: 56px; padding-right: 14px; text-align: right; color: var(--muted); user-select: none; }
+  .ln.target { background: var(--target); }
+  .ln .tx { padding-right: 24px; }
+  .t-kw { color: var(--t-kw); } .t-type { color: var(--t-type); } .t-fn { color: var(--t-fn); } .t-str { color: var(--t-str); }
+  .t-num { color: var(--t-num); } .t-cmt { color: var(--t-cmt); font-style: italic; } .t-doc { color: var(--t-doc); font-style: italic; } .t-attr { color: var(--t-attr); }
+  [data-name].known { cursor: pointer; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
+  [data-name].hl { background: var(--hl); border-radius: 3px; }
+  .ln.cm { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .ln.cm .no { color: var(--accent); font-weight: 700; }
+  .ln.cm .no::before { content: "\25CF\00a0"; cursor: pointer; }
+  #crumb button { margin-left: auto; min-height: 28px; padding: 2px 10px; font-size: 12px; }
+  #crumb button:disabled { opacity: .5; cursor: default; border-color: var(--line); }
+  #float { position: fixed; z-index: 11; }
+  #float[hidden], #compose[hidden] { display: none; }
+  #compose { position: fixed; z-index: 12; width: min(420px, calc(100vw - 24px)); background: var(--tip-bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--tip-shadow); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  #compose label { font-size: 12px; color: var(--muted); }
+  #compose pre { margin: 0; max-height: 84px; overflow: auto; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; background: var(--panel); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; }
+  #compose textarea { width: 100%; min-height: 84px; resize: vertical; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font: inherit; }
+  #compose .row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  #compose .error { color: #b3261e; font-size: 12px; margin-right: auto; }
+  .comment { border-top: 1px solid var(--line); padding: 8px 12px; }
+  .comment.resolved { opacity: .6; }
+  #list .comment .where { display: block; max-width: none; width: 100%; white-space: normal; overflow-wrap: anywhere; margin: 0 0 2px; padding: 0; color: var(--accent); cursor: pointer; background: none; border: 0; text-align: left; font-size: 11px; min-height: 0; }
+  .comment blockquote { margin: 2px 0 4px; padding: 2px 8px; border-left: 3px solid var(--line); color: var(--muted); font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; max-height: 56px; overflow: hidden; }
+  .comment p { margin: 0 0 4px; white-space: pre-wrap; }
+  .comment .reply { margin: 4px 0 0 10px; padding-left: 8px; border-left: 2px solid var(--accent); }
+  .comment .reply b { font-size: 11px; color: var(--muted); }
+  .comment .acts { display: flex; gap: 6px; margin-top: 4px; }
+  .comment .acts button { min-height: 24px; padding: 0 8px; font-size: 11px; }
+  #tip { position: fixed; z-index: 10; max-width: min(520px, calc(100vw - 24px)); background: var(--tip-bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--tip-shadow); padding: 10px 12px; font-size: 13px; pointer-events: none; }
+  #tip[hidden] { display: none; }
+  #tip .head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
+  #tip .badge { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+  #tip .sig { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; margin: 4px 0 6px; }
+  #tip .doc p { margin: 0 0 4px; }
+  #tip .doc .throws { color: var(--muted); font-size: 12px; }
+  #tip .src { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  #tip .none { color: var(--muted); font-style: italic; }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; grid-template-rows: minmax(120px, 38vh) 1fr; }
+    nav { border-right: 0; border-bottom: 1px solid var(--line); }
+    .ln .no { width: 40px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Code browser</h1>
+  <span class="count" id="count"></span>
+  <button id="theme" type="button" aria-label="Switch between light and dark">Theme</button>
+</header>
+<main>
+  <nav aria-label="Files and definitions">
+    <div class="tools">
+      <input id="search" type="search" placeholder="Find a file or a definition" aria-label="Find a file or a definition" autocomplete="off">
+      <div class="tabs" role="group" aria-label="Sidebar view">
+        <button type="button" id="tab-files" aria-pressed="true">Files</button>
+        <button type="button" id="tab-outline" aria-pressed="false">Outline</button>
+        <button type="button" id="tab-comments" aria-pressed="false">Comments <span id="comment-count"></span></button>
+      </div>
+    </div>
+    <div id="list"></div>
+  </nav>
+  <section id="view" aria-label="Code">
+    <div id="crumb"><span>Pick a file</span></div>
+    <div id="code" tabindex="0"></div>
+  </section>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<button id="float" type="button" hidden>Comment</button>
+<form id="compose" hidden aria-label="Leave a comment">
+  <label id="compose-where" for="compose-body"></label>
+  <pre id="compose-quote"></pre>
+  <textarea id="compose-body" placeholder="What should Claude look at, or know?" maxlength="4000" required></textarea>
+  <div class="row"><span class="error" id="compose-error" role="alert"></span><button type="button" id="compose-cancel">Cancel</button><button type="submit" id="compose-save">Save</button></div>
+</form>
+
+<script id="data" type="application/json">/*__DATA__*/null</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("data").textContent);
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Tokenizer. One small scanner per language: rules are tried in order at each position. Not a parser, so it can be fooled
+// (a regex literal in JavaScript, a ${} inside a template string); it colours, and it never changes the text.
+// ---------------------------------------------------------------------------------------------------------------------------
+const words = s => new Set(s.split(/\s+/).filter(Boolean));
+const LANGUAGES = {
+  cs: {
+    name: "C#",
+    keywords: words("abstract as base break case catch checked class const continue default delegate do else enum event explicit extern false finally fixed for foreach goto if implicit in interface internal is lock namespace new null operator out override params private protected public readonly ref return sealed sizeof stackalloc static struct switch this throw true try typeof unchecked unsafe using virtual volatile while record init required with when where yield async await get set add remove partial global nameof and or not file scoped"),
+    builtins: words("bool byte char decimal double float int long object sbyte short string uint ulong ushort void var dynamic nint nuint"),
+    rules: [
+      ["doc", /\/\/\/[^\n]*/y], ["cmt", /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/y],
+      ["str", /"""[\s\S]*?(?:"""|$)|[$@]{1,2}"(?:[^"]|"")*"|\$?"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)+'/y],
+      ["num", /0[xX][0-9a-fA-F_]+[uUlL]*|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?[fFdDmMuUlL]*/y],
+      ["attr", /\[\s*(?:\w+\s*:\s*)?[A-Z][\w.]*(?:\([^\]\n]*\))?\s*(?:,\s*[A-Z][\w.]*(?:\([^\]\n]*\))?\s*)*\]/y],
+    ],
+  },
+  ts: {
+    name: "TypeScript",
+    keywords: words("break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null of package private protected public return static super switch this throw true try typeof var void while with yield async await from as type namespace declare abstract readonly keyof infer is satisfies get set undefined override"),
+    builtins: words("string number boolean any unknown never object symbol bigint void"),
+    rules: [
+      ["doc", /\/\*\*[\s\S]*?(?:\*\/|$)/y], ["cmt", /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/y],
+      ["str", /`(?:[^`\\]|\\[\s\S])*`?|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?/y],
+      ["num", /0[xX][0-9a-fA-F_]+n?|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?n?/y],
+      ["attr", /@[A-Za-z_]\w*/y],
+    ],
+  },
+  rust: {
+    name: "Rust",
+    keywords: words("as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self static struct super trait true type unsafe use where while union"),
+    builtins: words("i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str"),
+    rules: [
+      ["doc", /\/\/[/!][^\n]*|\/\*[*!][\s\S]*?(?:\*\/|$)/y], ["cmt", /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/y],
+      ["str", /b?r(#*)"[\s\S]*?(?:"\1|$)|b?"(?:[^"\\]|\\[\s\S])*"?|b?'(?:\\.[^']*|[^'\\])'/y],
+      ["num", /0[xXbBoO][0-9a-fA-F_]+(?:[iu](?:8|16|32|64|128|size))?|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?(?:[iuf](?:8|16|32|64|128|size))?/y],
+      ["attr", /#!?\[[^\]\n]*\]/y],
+      ["type", /'[a-z_]\w*/y],   // a lifetime
+    ],
+  },
+};
+LANGUAGES.js = { ...LANGUAGES.ts, name: "JavaScript" };
+const IDENT = /[A-Za-z_$][\w$]*/y;
+
+/** Splits text into [class, text] pieces. Every character of the input lands in exactly one piece. */
+function tokenize(text, languageKey) {
+  const language = LANGUAGES[languageKey];
+  if (!language) return [["", text]];
+  const out = [];
+  let i = 0;
+  let plain = "";
+  const flush = () => { if (plain) { out.push(["", plain]); plain = ""; } };
+  while (i < text.length) {
+    let matched = false;
+    for (const [kind, re] of language.rules) {
+      re.lastIndex = i;
+      const m = re.exec(text);
+      if (m && m[0].length) { flush(); out.push([kind, m[0]]); i += m[0].length; matched = true; break; }
+    }
+    if (matched) continue;
+    IDENT.lastIndex = i;
+    const id = IDENT.exec(text);
+    if (id) {
+      flush();
+      const word = id[0];
+      let after = i + word.length;
+      while (text[after] === " ") after++;
+      const isCall = text[after] === "(" || (languageKey === "rust" && text[i + word.length] === "!");
+      let kind = "id";
+      if (language.keywords.has(word)) kind = "kw";
+      else if (language.builtins.has(word)) kind = "type";
+      else if (isCall) kind = "fn";
+      else if (/^[A-Z]/.test(word)) kind = "type";
+      out.push([kind, word]);
+      i += word.length;
+      continue;
+    }
+    const digit = /\d/.test(text[i]);   // a number the rules above did not take, so it is not part of an identifier
+    plain += text[i++];
+    void digit;
+  }
+  flush();
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Definition index. Line by line, with a brace counter so that C# interface members (which have no modifiers) are found only
+// inside an interface. Doc comments are the comment lines directly above a definition.
+// ---------------------------------------------------------------------------------------------------------------------------
+const MODS = "(?:(?:public|private|protected|internal|static|sealed|abstract|partial|readonly|unsafe|file|new|async|override|virtual|extern|required)\\s+)";
+const CS = {
+  type: new RegExp("^" + MODS + "*(class|interface|struct|enum|record(?:\\s+(?:class|struct))?)\\s+(\\w+)"),
+  method: new RegExp("^" + MODS + "+[\\w<>\\[\\],.?()\\s]+?\\s+(\\w+)\\s*(?:<[^>]*>)?\\s*\\("),
+  member: new RegExp("^" + MODS + "+[\\w<>\\[\\],.?]+\\s+(\\w+)\\s*(?:\\{|=>|=|;)"),
+  interfaceMember: /^[\w<>\[\],.?]+\s+(\w+)\s*(?:<[^>]*>)?\s*\(.*[;)]\s*$/,
+};
+const NOT_A_TYPE = new Set(["return", "await", "throw", "new", "yield", "else", "using", "var", "if", "for", "foreach", "while", "switch", "case", "lock"]);
+const NOT_A_METHOD = new Set(["if", "for", "foreach", "while", "switch", "catch", "using", "lock", "return", "when", "fixed", "function", "constructor"]);
+const TS = {
+  type: /^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(class|interface|enum|type|namespace)\s+(\w+)/,
+  fn: /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\*?\s+(\w+)/,
+  constant: /^(?:export\s+)?(?:declare\s+)?(const|let|var)\s+(\w+)/,
+  method: /^(?:(?:public|private|protected|static|async|readonly|override|abstract|get|set)\s+)*(\w+)\s*(?:<[^>]*>)?\([^)]*\)?\s*(?::\s*[^{;]+)?\{?\s*$/,
+};
+const RS = {
+  fn: /^(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|unsafe|const|extern(?:\s+"[^"]*")?)\s+)*fn\s+(\w+)/,
+  type: /^(?:pub(?:\([^)]*\))?\s+)?(struct|enum|trait|type|mod|union|const|static)\s+(\w+)/,
+};
+
+function docFromLines(lines, defIndex, languageKey) {
+  let top = defIndex;
+  while (top > 0 && /^\s*(?:\[[^\]]*\]|#\[[^\]]*\]|@\w+.*)\s*$/.test(lines[top - 1])) top--;   // attributes sit between a doc and its definition
+  const block = [];
+  if (languageKey === "cs" || languageKey === "rust") {
+    let i = top - 1;
+    while (i >= 0 && /^\s*\/\/[/!]/.test(lines[i])) { block.unshift(lines[i].replace(/^\s*\/\/[/!]\s?/, "")); i--; }
+    return languageKey === "cs" ? parseXmlDoc(block.join("\n")) : { summary: block.join("\n").trim(), throws: [] };
+  }
+  if (top > 0 && /\*\/\s*$/.test(lines[top - 1])) {
+    let i = top - 1;
+    while (i >= 0 && !/\/\*\*/.test(lines[i])) { block.unshift(lines[i]); i--; }
+    if (i >= 0) block.unshift(lines[i]);
+    const cleaned = block.join("\n").replace(/^\s*\/\*\*?/, "").replace(/\*\/\s*$/, "").split("\n").map(l => l.replace(/^\s*\*\s?/, "")).join("\n").trim();
+    return { summary: cleaned, throws: [] };
+  }
+  return { summary: "", throws: [] };
+}
+
+/** Reads the parts of C# XML documentation that matter in a tooltip. Tags are removed, references keep their name. */
+function parseXmlDoc(xml) {
+  if (!xml.trim()) return { summary: "", throws: [] };
+  const plain = s => s.replace(/<see\s+cref="([^"]*)"\s*\/>/g, (_, c) => c.replace(/^[A-Z]:/, "")).replace(/<paramref\s+name="([^"]*)"\s*\/>/g, "$1")
+    .replace(/<c>([^<]*)<\/c>/g, "$1").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(xml);
+  const throws = [...xml.matchAll(/<exception\s+cref="([^"]*)">([\s\S]*?)<\/exception>/g)].map(m => ({ type: m[1], text: plain(m[2]) }));
+  const returns = /<returns>([\s\S]*?)<\/returns>/.exec(xml);
+  const inherits = /<inheritdoc\b/.test(xml);
+  let text = summary ? plain(summary[1]) : "";
+  if (!text && inherits) text = "(documentation comes from the interface or base member)";
+  if (returns) text += (text ? " " : "") + "Returns: " + plain(returns[1]);
+  return { summary: text, throws };
+}
+
+function indexFile(file) {
+  const lines = file.text.split("\n");
+  const defs = [];
+  const open = [];   // C#: enclosing types, as {kind, depth}
+  let depth = 0;
+  const add = (name, kind, line, signature) => defs.push({ name, kind, file: file.path, language: file.language, line, signature: signature.replace(/\s*\{?\s*$/, "").trim(), doc: docFromLines(lines, line - 1, file.language) });
+  lines.forEach((raw, index) => {
+    const line = raw.trim();
+    const lineNo = index + 1;
+    if (line && !/^(\/\/|\/\*|\*|#\[|\[)/.test(line)) {
+      if (file.language === "cs") {
+        let m;
+        const inInterface = open.length && open[open.length - 1].kind === "interface" && depth === open[open.length - 1].depth + 1;
+        if ((m = CS.type.exec(line))) { add(m[2], m[1].split(/\s+/)[0], lineNo, line); open.push({ kind: m[1].split(/\s+/)[0], depth, pending: true }); }
+        else if (inInterface && (m = CS.interfaceMember.exec(line)) && !NOT_A_TYPE.has(line.split(/\s+/)[0])) add(m[1], "method", lineNo, line);
+        else if ((m = CS.method.exec(line)) && !NOT_A_METHOD.has(m[1])) add(m[1], "method", lineNo, line);
+        else if ((m = CS.member.exec(line)) && !NOT_A_METHOD.has(m[1])) add(m[1], /\bconst\b/.test(line) ? "const" : "member", lineNo, line);
+      } else if (file.language === "rust") {
+        let m;
+        if ((m = RS.fn.exec(line))) add(m[1], "fn", lineNo, line);
+        else if ((m = RS.type.exec(line))) add(m[2], m[1], lineNo, line);
+      } else {
+        let m;
+        if ((m = TS.type.exec(line))) add(m[2], m[1], lineNo, line);
+        else if ((m = TS.fn.exec(line))) add(m[1], "function", lineNo, line);
+        else if ((m = TS.constant.exec(line))) add(m[2], m[1], lineNo, line);
+        else if (/^\s/.test(raw) && (m = TS.method.exec(line)) && !NOT_A_METHOD.has(m[1])) add(m[1], "method", lineNo, line);
+      }
+    }
+    // Brace depth, counted on code only (strings and comments are blanked first).
+    const code = raw.replace(/\/\/.*$/, "").replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "");
+    for (const ch of code) {
+      if (ch === "{") depth++;
+      else if (ch === "}") { depth--; while (open.length && open[open.length - 1].depth >= depth && !open[open.length - 1].pending) open.pop(); }
+    }
+    if (open.length && open[open.length - 1].pending && depth > open[open.length - 1].depth) open[open.length - 1].pending = false;
+  });
+  return defs;
+}
+
+const FILES = DATA.files;
+const BY_PATH = new Map(FILES.map(f => [f.path, f]));
+const DEFINITIONS = FILES.flatMap(indexFile);
+const BY_NAME = new Map();
+for (const def of DEFINITIONS) { if (!BY_NAME.has(def.name)) BY_NAME.set(def.name, []); BY_NAME.get(def.name).push(def); }
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The page
+// ---------------------------------------------------------------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === "class") node.className = v; else if (k.startsWith("on")) node.addEventListener(k.slice(2), v); else node.setAttribute(k, v); }
+  for (const kid of kids) node.append(kid);
+  return node;
+};
+const TOKEN_CLASS = { kw: "t-kw", type: "t-type", fn: "t-fn", str: "t-str", num: "t-num", cmt: "t-cmt", doc: "t-doc", attr: "t-attr" };
+
+let current = null;      // the path now shown
+let sidebar = "files";   // "files" | "outline" | "comments"
+
+/** Prefers the same file, then the same language, then the first one found. */
+function bestDefinition(name, fromFile) {
+  const all = BY_NAME.get(name) || [];
+  return all.find(d => d.file === fromFile) || all.find(d => d.language === (BY_PATH.get(fromFile) || {}).language) || all[0];
+}
+
+function renderLines(tokens, file) {
+  const lines = [[]];
+  for (const [kind, text] of tokens) {
+    const pieces = text.split("\n");
+    pieces.forEach((piece, i) => {
+      if (i > 0) lines.push([]);
+      if (!piece) return;
+      const known = BY_NAME.has(piece) && (kind === "id" || kind === "type" || kind === "fn");
+      const span = el("span", {}, piece);
+      if (TOKEN_CLASS[kind]) span.className = TOKEN_CLASS[kind];
+      if (kind === "id" || kind === "type" || kind === "fn") span.dataset.name = piece;
+      if (known) span.classList.add("known");
+      lines[lines.length - 1].push(span);
+    });
+  }
+  return lines.map((spans, i) => {
+    const row = el("div", { class: "ln", id: "L" + (i + 1) }, el("span", { class: "no" }, String(i + 1)), el("span", { class: "tx" }));
+    row.lastChild.append(...spans);
+    if (!spans.length) row.lastChild.append("\u200b");
+    return row;
+  });
+}
+
+function show(path, line) {
+  const file = BY_PATH.get(path);
+  if (!file) return;
+  if (current !== path) {
+    current = path;
+    const code = $("code");
+    code.replaceChildren(...renderLines(tokenize(file.text, file.language), file));
+    const language = LANGUAGES[file.language];
+    $("crumb").replaceChildren(el("b", {}, file.path), el("span", {}, (language ? language.name : "Text") + " · " + file.text.split("\n").length + " lines"), commentButton());
+    updateCommentButton();
+    code.scrollTop = 0;
+    hideTip();
+    renderSidebar();
+    paintComments();
+  }
+  document.querySelectorAll(".ln.target").forEach(n => n.classList.remove("target"));
+  if (line) {
+    const row = $("L" + line);
+    if (row) { row.classList.add("target"); row.scrollIntoView({ block: "center" }); }
+  }
+}
+
+function go(path, line) {
+  const hash = "#" + encodeURIComponent(path) + (line ? ":" + line : "");
+  if (location.hash !== hash) location.hash = hash; else show(path, line);
+}
+window.addEventListener("hashchange", () => {
+  const [path, line] = decodeURIComponent(location.hash.slice(1)).split(/:(\d+)$/);
+  show(path, line ? Number(line) : 0);
+});
+
+// ---- sidebar
+function tree() {
+  const root = { folders: new Map(), files: [] };
+  for (const file of FILES) {
+    const parts = file.path.split("/");
+    let node = root;
+    for (const part of parts.slice(0, -1)) { if (!node.folders.has(part)) node.folders.set(part, { folders: new Map(), files: [] }); node = node.folders.get(part); }
+    node.files.push(file);
+  }
+  const build = (node, open) => {
+    const list = el("ul");
+    for (const [name, child] of node.folders) {
+      const inner = build(child, false);
+      inner.hidden = !open && !FILES.some(f => f.path === current && f.path.includes("/" + name + "/")) ;
+      const button = el("button", { type: "button", "aria-expanded": String(!inner.hidden) }, el("span", {}, inner.hidden ? "▸" : "▾"), el("span", {}, name));
+      button.addEventListener("click", () => { inner.hidden = !inner.hidden; button.setAttribute("aria-expanded", String(!inner.hidden)); button.firstChild.textContent = inner.hidden ? "▸" : "▾"; });
+      list.append(el("li", { class: "folder" }, button, inner));
+    }
+    for (const file of node.files) {
+      const item = el("button", { type: "button", class: "item", "data-path": file.path }, file.path.split("/").pop());
+      if (file.path === current) item.setAttribute("aria-current", "true");
+      item.addEventListener("click", () => go(file.path));
+      list.append(el("li", {}, item));
+    }
+    return list;
+  };
+  return build(root, true);
+}
+
+function definitionRow(def, showFile) {
+  const row = el("button", { type: "button", class: "item" }, el("span", { class: "kind" }, def.kind), el("span", {}, def.name), showFile ? el("span", { class: "where" }, def.file + ":" + def.line) : "");
+  row.addEventListener("click", () => go(def.file, def.line));
+  return row;
+}
+
+function renderSidebar() {
+  const list = $("list");
+  const query = $("search").value.trim().toLowerCase();
+  $("tab-files").setAttribute("aria-pressed", String(sidebar === "files"));
+  $("tab-outline").setAttribute("aria-pressed", String(sidebar === "outline"));
+  $("tab-comments").setAttribute("aria-pressed", String(sidebar === "comments"));
+  if (sidebar === "comments" && !query) {
+    list.replaceChildren(...commentsList());
+  } else if (query) {
+    const defs = DEFINITIONS.filter(d => d.name.toLowerCase().includes(query)).sort((a, b) => (a.name.toLowerCase().startsWith(query) ? 0 : 1) - (b.name.toLowerCase().startsWith(query) ? 0 : 1)).slice(0, 60);
+    const files = FILES.filter(f => f.path.toLowerCase().includes(query)).slice(0, 40);
+    list.replaceChildren(
+      el("h2", {}, "Definitions"), ...(defs.length ? defs.map(d => el("div", {}, definitionRow(d, true))) : [el("div", { class: "empty" }, "None")]),
+      el("h2", {}, "Files"), ...(files.length ? files.map(f => { const b = el("button", { type: "button", class: "item" }, f.path); b.addEventListener("click", () => go(f.path)); return el("div", {}, b); }) : [el("div", { class: "empty" }, "None")]));
+  } else if (sidebar === "outline") {
+    const defs = DEFINITIONS.filter(d => d.file === current);
+    list.replaceChildren(...(current ? (defs.length ? defs.map(d => el("div", {}, definitionRow(d, false))) : [el("div", { class: "empty" }, "No definitions found in this file.")]) : [el("div", { class: "empty" }, "Pick a file first.")]));
+  } else {
+    list.replaceChildren(tree());
+  }
+}
+$("search").addEventListener("input", renderSidebar);
+$("tab-files").addEventListener("click", () => { sidebar = "files"; renderSidebar(); });
+$("tab-outline").addEventListener("click", () => { sidebar = "outline"; renderSidebar(); });
+$("tab-comments").addEventListener("click", () => { sidebar = "comments"; renderSidebar(); loadComments(); });
+
+// ---- tooltip, highlight, jump
+const tip = $("tip");
+let tipTimer = 0;
+let lit = [];
+
+function clearLit() { lit.forEach(n => n.classList.remove("hl")); lit = []; }
+function hideTip() { clearTimeout(tipTimer); tip.hidden = true; clearLit(); }
+
+function docBlock(def) {
+  const box = el("div", { class: "doc" });
+  if (def.doc.summary) def.doc.summary.split(/\n{2,}/).forEach(p => box.append(el("p", {}, p.replace(/\n/g, " "))));
+  else box.append(el("p", { class: "none" }, "No documentation comment."));
+  def.doc.throws.forEach(t => box.append(el("p", { class: "throws" }, "Throws " + t.type + (t.text ? ": " + t.text : ""))));
+  return box;
+}
+
+function signatureNode(def) {
+  const pre = el("div", { class: "sig" });
+  for (const [kind, text] of tokenize(def.signature, def.language)) {
+    const span = el("span", {}, text);
+    if (TOKEN_CLASS[kind]) span.className = TOKEN_CLASS[kind];
+    pre.append(span);
+  }
+  return pre;
+}
+
+function showTip(target) {
+  const name = target.dataset.name;
+  const def = bestDefinition(name, current);
+  if (!def) return;
+  const others = (BY_NAME.get(name) || []).filter(d => d !== def);
+  clearLit();
+  document.querySelectorAll('#code [data-name="' + CSS.escape(name) + '"]').forEach(n => { n.classList.add("hl"); lit.push(n); });
+  tip.replaceChildren(
+    el("div", { class: "head" }, el("strong", {}, def.name), el("span", { class: "badge" }, def.kind)),
+    signatureNode(def), docBlock(def),
+    el("div", { class: "src" }, def.file + ":" + def.line + (others.length ? "  ·  " + others.length + " more with this name" : "") + "  ·  click to open"));
+  tip.hidden = false;
+  const box = target.getBoundingClientRect(), tall = tip.offsetHeight, wide = tip.offsetWidth;
+  const below = box.bottom + 8 + tall < window.innerHeight;
+  tip.style.top = Math.max(8, below ? box.bottom + 8 : box.top - tall - 8) + "px";
+  tip.style.left = Math.max(8, Math.min(box.left, window.innerWidth - wide - 12)) + "px";
+}
+
+$("code").addEventListener("mouseover", e => {
+  const target = e.target.closest && e.target.closest("[data-name].known");
+  clearTimeout(tipTimer);
+  if (!target) { hideTip(); return; }
+  tipTimer = setTimeout(() => showTip(target), 120);
+});
+$("code").addEventListener("mouseleave", hideTip);
+$("code").addEventListener("scroll", hideTip, { passive: true });
+document.addEventListener("keydown", e => { if (e.key === "Escape") hideTip(); });
+$("code").addEventListener("click", e => {
+  const target = e.target.closest && e.target.closest("[data-name].known");
+  if (!target || String(window.getSelection()).length) return;
+  const def = bestDefinition(target.dataset.name, current);
+  if (def) go(def.file, def.line);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Comments. Select a range of lines, write a note; serve.py saves it in a file that Claude reads, and Claude can reply there.
+// Without serve.py (opened as a plain file) there is nowhere to save, so the buttons say so instead of pretending.
+// ---------------------------------------------------------------------------------------------------------------------------
+const SERVER = location.protocol.startsWith("http");
+let comments = [];
+let selection = null;   // {file, startLine, endLine, rect} of the last range selected in the code
+
+async function api(method, path, body) {
+  const response = await fetch(path, { method, headers: { "X-Code-Browser": "1", "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || response.statusText);
+  return result;
+}
+
+async function loadComments() {
+  if (!SERVER) return;
+  try { comments = await api("GET", "/comments"); } catch { return; }
+  paintComments();
+  $("comment-count").textContent = comments.filter(c => c.status === "open").length ? "(" + comments.filter(c => c.status === "open").length + ")" : "";
+  if (sidebar === "comments" && !$("search").value.trim() && !document.activeElement.closest("#list textarea")) renderSidebar();
+}
+
+function paintComments() {
+  document.querySelectorAll(".ln.cm").forEach(n => n.classList.remove("cm"));
+  for (const c of comments) {
+    if (c.file !== current || c.status !== "open") continue;
+    for (let n = c.startLine; n <= c.endLine; n++) { const row = $("L" + n); if (row) row.classList.add("cm"); }
+  }
+}
+
+function commentButton() {
+  return el("button", { type: "button", id: "comment-selection", onclick: () => openComposer() }, "Comment on selection");
+}
+function updateCommentButton() {
+  const button = $("comment-selection");
+  if (!button) return;
+  button.disabled = !selection || !SERVER;
+  button.title = !SERVER ? "Comments need serve.py running" : selection ? "" : "Select some lines of code first";
+}
+
+const elementOf = node => (node.nodeType === 1 ? node : node.parentElement);
+
+/** The lines the user selected, or null. A selection that ends at the very start of a row does not include that row. */
+function readSelection() {
+  const picked = getSelection();
+  if (!picked || picked.isCollapsed || !picked.rangeCount) return null;
+  const range = picked.getRangeAt(0);
+  const first = elementOf(range.startContainer).closest(".ln");
+  const lastElement = elementOf(range.endContainer);
+  const last = lastElement.closest(".ln");
+  if (!first || !last || !$("code").contains(first) || !current) return null;
+  let startLine = Number(first.id.slice(1)), endLine = Number(last.id.slice(1));
+  if (endLine < startLine) [startLine, endLine] = [endLine, startLine];
+  const tx = last.querySelector(".tx");
+  const atRowStart = range.endOffset === 0 && tx && (tx.firstChild === range.endContainer || (tx.firstChild && tx.firstChild.firstChild === range.endContainer));
+  if (endLine > startLine && (lastElement.closest(".no") || atRowStart)) endLine--;
+  return { file: current, startLine, endLine, rect: range.getBoundingClientRect() };
+}
+
+document.addEventListener("selectionchange", () => {
+  const found = readSelection();
+  if (found || !$("compose").hidden === false) selection = found || selection;
+  if (!found && $("compose").hidden) selection = null;
+  updateCommentButton();
+  const floating = $("float");
+  if (found && SERVER && $("compose").hidden) {
+    floating.hidden = false;
+    floating.style.top = Math.min(window.innerHeight - 40, found.rect.bottom + 6) + "px";
+    floating.style.left = Math.max(8, Math.min(window.innerWidth - 90, found.rect.right - 40)) + "px";
+  } else floating.hidden = true;
+});
+$("float").addEventListener("mousedown", e => e.preventDefault());   // keep the selection while pressing the button
+$("float").addEventListener("click", () => openComposer());
+
+function openComposer() {
+  if (!selection || !SERVER) return;
+  const file = BY_PATH.get(selection.file);
+  const lines = file.text.split("\n").slice(selection.startLine - 1, selection.endLine);
+  $("compose-where").textContent = "Comment on " + selection.file + " · " + (selection.startLine === selection.endLine ? "line " + selection.startLine : "lines " + selection.startLine + "–" + selection.endLine);
+  $("compose-quote").textContent = lines.join("\n").slice(0, 600);
+  $("compose-error").textContent = "";
+  $("compose-body").value = "";
+  const form = $("compose");
+  form.hidden = false;
+  $("float").hidden = true;
+  form.style.left = Math.max(8, Math.min(window.innerWidth - form.offsetWidth - 12, selection.rect.left)) + "px";
+  const below = selection.rect.bottom + 8 + form.offsetHeight < window.innerHeight;
+  form.style.top = Math.max(8, below ? selection.rect.bottom + 8 : selection.rect.top - form.offsetHeight - 8) + "px";
+  $("compose-body").focus();
+}
+function closeComposer() { $("compose").hidden = true; selection = null; updateCommentButton(); }
+$("compose-cancel").addEventListener("click", closeComposer);
+$("compose").addEventListener("keydown", e => { if (e.key === "Escape") closeComposer(); });
+$("compose").addEventListener("submit", async e => {
+  e.preventDefault();
+  const body = $("compose-body").value.trim();
+  if (!body) return;
+  try {
+    await api("POST", "/comments", { file: selection.file, startLine: selection.startLine, endLine: selection.endLine, body });
+    closeComposer();
+    getSelection().removeAllRanges();
+    sidebar = "comments";
+    await loadComments();
+    renderSidebar();
+  } catch (error) { $("compose-error").textContent = error.message; }
+});
+
+function commentsList() {
+  if (!SERVER) return [el("div", { class: "empty" }, "Comments are saved by serve.py. Run it and open the address it prints.")];
+  if (!comments.length) return [el("div", { class: "empty" }, "No comments yet. Select some lines of code, then press Comment.")];
+  const ordered = [...comments].sort((a, b) => (a.file === current ? 0 : 1) - (b.file === current ? 0 : 1) || (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1) || a.at.localeCompare(b.at));
+  return ordered.map(c => {
+    const where = el("button", { type: "button", class: "where" }, c.file + " · " + (c.startLine === c.endLine ? "line " + c.startLine : "lines " + c.startLine + "–" + c.endLine) + (c.status === "resolved" ? " · resolved" : ""));
+    where.addEventListener("click", () => { go(c.file, c.startLine); });
+    const box = el("div", { class: "comment" + (c.status === "resolved" ? " resolved" : "") }, where, el("blockquote", {}, c.quote), el("p", {}, c.body));
+    for (const r of c.replies) box.append(el("div", { class: "reply" }, el("b", {}, r.by === "claude" ? "Claude" : "You"), el("p", {}, r.body)));
+    const reply = el("button", { type: "button" }, "Reply");
+    reply.addEventListener("click", () => {
+      const field = el("textarea", { rows: "3", maxlength: "4000", "aria-label": "Your reply", style: "width:100%;margin-top:4px" });
+      const send = el("button", { type: "button" }, "Send");
+      send.addEventListener("click", async () => { if (field.value.trim()) { await api("POST", "/comments/" + c.id + "/replies", { by: "you", body: field.value.trim() }); loadComments(); } });
+      reply.replaceWith(field); field.after(send); field.focus();
+    });
+    const toggle = el("button", { type: "button" }, c.status === "open" ? "Resolve" : "Reopen");
+    toggle.addEventListener("click", async () => { await api("POST", "/comments/" + c.id + "/status", { status: c.status === "open" ? "resolved" : "open" }); loadComments(); });
+    const remove = el("button", { type: "button" }, "Delete");
+    remove.addEventListener("click", async () => { if (confirm("Delete this comment?")) { await api("DELETE", "/comments/" + c.id); loadComments(); } });
+    box.append(el("div", { class: "acts" }, reply, toggle, remove));
+    return box;
+  });
+}
+$("code").addEventListener("click", e => {
+  const gutter = e.target.closest && e.target.closest(".ln.cm .no");
+  if (!gutter) return;
+  const row = gutter.closest(".ln"), line = Number(row.id.slice(1));
+  const found = comments.find(c => c.file === current && c.status === "open" && c.startLine <= line && line <= c.endLine);
+  if (found) { sidebar = "comments"; renderSidebar(); }
+});
+if (SERVER) { loadComments(); setInterval(loadComments, 5000); }
+
+// ---- theme and start
+$("theme").addEventListener("click", () => {
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.theme = dark ? "light" : "dark";
+});
+$("title").textContent = DATA.root;
+document.title = DATA.root + " · code browser";
+$("count").textContent = FILES.length + " files · " + DEFINITIONS.length + " definitions";
+renderSidebar();
+if (location.hash.length > 1) window.dispatchEvent(new Event("hashchange"));
+else { const first = FILES.find(f => f.language !== "text"); if (first) show(first.path); }
+</script>
+</body>
+</html>
