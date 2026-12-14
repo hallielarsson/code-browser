@@ -15,3 +15,7 @@ python3 build.py /path/to/folder out.html    # a one-off page with no comments
   like secrets. Only C#, TypeScript, JavaScript, Rust and Markdown files are embedded. Add to `SKIPPED_FOLDERS` in `build.py` if needed.
 - No network use: the page loads nothing from outside. The tokenizer is a colouring scanner, not a parser, so odd syntax can be mis-coloured.
 - Comments are saved on your machine only: `comments/*.json` is git-ignored, so notes about your code never travel with this tool.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
